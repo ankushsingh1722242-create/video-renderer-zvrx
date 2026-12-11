@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from PIL import Image, ImageDraw, ImageFont
 import edge_tts
+from gtts import gTTS
 
 # ---------- Look & feel ----------
 W, H = 1080, 1920
@@ -140,8 +141,24 @@ def draw_scene(scene, path):
     img.save(path)
 
 
+TTS_ENGINE = os.getenv("TTS_ENGINE", "auto")  # auto | edge | gtts
+GTTS_TLD = os.getenv("GTTS_TLD", "com")  # e.g. co.in for Indian English accent
+
+
+def _gtts(text, path):
+    gTTS(text=text or " ", lang="en", tld=GTTS_TLD).save(path)
+
+
 async def tts(text, path):
-    await edge_tts.Communicate(text or " ", VOICE).save(path)
+    if TTS_ENGINE in ("auto", "edge"):
+        try:
+            await edge_tts.Communicate(text or " ", VOICE).save(path)
+            return
+        except Exception as e:
+            if TTS_ENGINE == "edge":
+                raise
+            print(f"edge-tts failed, falling back to gTTS: {e}", flush=True)
+    await asyncio.to_thread(_gtts, text, path)
 
 
 def run(cmd):
@@ -193,4 +210,3 @@ async def render(req: RenderRequest, bg: BackgroundTasks):
 
     bg.add_task(shutil.rmtree, work, True)
     return FileResponse(final, media_type="video/mp4", filename="short.mp4")
-      
