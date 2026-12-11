@@ -23,6 +23,7 @@ NO = (231, 76, 60)
 FONT_BOLD = os.getenv("FONT_BOLD", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
 FONT_REG = os.getenv("FONT_REG", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
 VOICE = os.getenv("TTS_VOICE", "en-US-GuyNeural")
+FPS = os.getenv("VIDEO_FPS", "10")  # still slides: 10 fps looks identical and encodes ~3x faster
 
 app = FastAPI()
 
@@ -182,13 +183,16 @@ async def render(req: RenderRequest, bg: BackgroundTasks):
     os.makedirs(work)
     try:
         parts = []
+        # Fetch all narration audio at the same time (network-bound)
+        await asyncio.gather(*[
+            tts(s.get("narration", ""), f"{work}/s{i}.mp3") for i, s in enumerate(scenes)
+        ])
         for i, s in enumerate(scenes):
             img, aud, out = f"{work}/s{i}.png", f"{work}/s{i}.mp3", f"{work}/s{i}.mp4"
             draw_scene(s, img)
-            await tts(s.get("narration", ""), aud)
             await asyncio.to_thread(run, [
                 "ffmpeg", "-y", "-threads", "1",
-                "-loop", "1", "-framerate", "30", "-i", img, "-i", aud,
+                "-loop", "1", "-framerate", FPS, "-i", img, "-i", aud,
                 "-af", "apad=pad_dur=0.4",
                 "-c:v", "libx264", "-tune", "stillimage", "-preset", "ultrafast",
                 "-threads", "1", "-pix_fmt", "yuv420p",
@@ -211,4 +215,3 @@ async def render(req: RenderRequest, bg: BackgroundTasks):
 
     bg.add_task(shutil.rmtree, work, True)
     return FileResponse(final, media_type="video/mp4", filename="short.mp4")
-            
